@@ -6,4 +6,14 @@ WASD moves, double Space switches flight, Space ascends, Shift descends, P pause
 
 The viewer reads show.json or demo.json. Each frame stores one [x,y,z,r,g,b] sample per ID in Blender coordinates and linear RGB. Optional flight_area stores full width, depth and height in metres. Samples then use the boundary floor center as their origin. The boundary is sampled once per export.
 
-Build using the Windows Desktop preset and matching export templates. Local show.json is excluded from Git but included in local builds when present.
+Build using the Windows Desktop preset and matching export templates. The release preset packages demo.json and the Blender exporter. Keep private scenes outside the project. Local show.json stays out of Git and release builds.
+
+## Quick start
+
+Clone this repository, open project.godot in Godot 4.8 and press F5. Click to look around and press Esc to release the mouse. Use a trusted .blend with mesh objects in a Drones collection. Import runs Blender in the background with automatic script execution disabled. Only open files you trust.
+
+For the companion Blender workflow see [Formation Toolkit](https://github.com/Kimyobu/FormationToolKit). Preview uses a temporary JSON file. For local development, run export_from_blender.py from the project folder in Blender.
+
+## Checks
+
+Run python checks.py to validate the demo data and export filters. Run godot --headless --path . --quit-after 5 for a startup check. Test importing a second scene and verify that P stops playback while camera controls remain active.

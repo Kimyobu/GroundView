@@ -1,5 +1,7 @@
 # GroundView
 
+[Download GroundView Midnight 1.0.0 for Windows x64](https://github.com/Kimyobu/GroundView/releases/download/v1.0.0/GroundView.exe)
+
 Windows drone light show viewer built with Godot 4.8. Open project.godot and press F5. The bundled demo runs without Blender. Import .blend uses Blender 5.3 or 4.5 in the default Windows installation directory.
 
 Open **World** in the upper right to adjust local scene time (00:00–23:59), star density, cloud cover and ambient ground lighting. Time is independent of show playback. Daylight fades the stars out. Reset restores the midnight preset. Press Esc to release the mouse, then click **?** for the controls.

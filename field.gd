@@ -39,7 +39,21 @@ func object_mesh(shape: Mesh, tint: Color, pos: Vector3) -> MeshInstance3D:
 	obj.position = pos
 	return obj
 
+var hud := preload("res://world_panel.gd").new()
+var loading := true
+var reader := Thread.new()
+
+func _exit_tree() -> void:
+	if reader.is_started():
+		reader.wait_to_finish()
+
 func _ready() -> void:
+	add_child(hud)
+	hud.progress(2,"Starting viewer")
+	hud.changed.connect(func(m,s,c,l):
+		if plaza: plaza.set_world(m,s,c,l))
+	await get_tree().process_frame
+	await get_tree().process_frame
 	add_child(camera)
 	camera.position = Vector3(0,1.65,24)
 	camera.fov = 52
@@ -50,11 +64,11 @@ func _ready() -> void:
 	import_button.text = "Import .blend  [I]"
 	import_button.focus_mode = Control.FOCUS_NONE
 	import_button.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	import_button.position = Vector2(get_viewport().get_visible_rect().size.x-182,16)
+	import_button.position = Vector2(get_viewport().get_visible_rect().size.x-342,16)
 	import_button.size = Vector2(164,40)
 	import_button.pressed.connect(open_picker)
 	add_child(feedback)
-	feedback.position = Vector2(20,66)
+	feedback.position = Vector2(20,40)
 	feedback.add_theme_constant_override("outline_size",5)
 	add_child(picker)
 	picker.access = FileDialog.ACCESS_FILESYSTEM
@@ -64,17 +78,78 @@ func _ready() -> void:
 	picker.current_dir = OS.get_system_dir(OS.SYSTEM_DIR_DOCUMENTS)
 	picker.file_selected.connect(import_blend)
 	var args := OS.get_cmdline_user_args()
-	if args.size() == 2 and args[0] == "--preview" and FileAccess.file_exists(args[1]):
-		var preview = JSON.parse_string(FileAccess.get_file_as_string(args[1]))
-		if preview is Dictionary and preview.has_all(["frames","ids","fps"]) and not preview.frames.is_empty():
-			load_show(preview)
-			feedback.text = "Blender preview   /   %d drones" % lamps.size()
+	if args.size() == 2 and args[0] == "--preview":
+		if await open_show(args[1], "Blender preview"):
 			return
 	var source := "res://show.json" if FileAccess.file_exists("res://show.json") else "res://demo.json"
-	load_show(JSON.parse_string(FileAccess.get_file_as_string(source)))
+	if await open_show(source,""): return
+	if source != "res://demo.json" and await open_show("res://demo.json","Demo"): return
+	await hud.finish()
+	loading = false
+
+static func read_show(path: String, update: Callable) -> Dictionary:
+	if not FileAccess.file_exists(path): return {}
+	var data = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if not data is Dictionary or not data.has_all(["frames","ids","fps"]): return {}
+	if not data.frames is Array or data.frames.is_empty() or not data.ids is Array or data.ids.is_empty(): return {}
+	if typeof(data.fps) not in [TYPE_FLOAT,TYPE_INT] or not is_finite(data.fps) or data.fps <= 0: return {}
+	var dims = data.get("flight_area",[0,0,0])
+	if not dims is Array or dims.size()!=3: return {}
+	for v in dims:
+		if typeof(v) not in [TYPE_FLOAT,TYPE_INT] or not is_finite(v) or v<0: return {}
+	var bounds := AABB()
+	var first := true
+	var total: int = data.frames.size()
+	var interval := maxi(1,ceili(total/25.0))
+	for i in total:
+		if i%interval == 0:
+			update.call_deferred(30+20.0*i/total, "Checking frames   %d / %d" % [i,total])
+		var row = data.frames[i]
+		if not row is Array or row.size()!=data.ids.size(): return {}
+		for pt in row:
+			if not pt is Array or pt.size()!=6: return {}
+			for v in pt:
+				if typeof(v) not in [TYPE_FLOAT,TYPE_INT] or not is_finite(v): return {}
+			var pos := Vector3(pt[0],pt[2],-pt[1])
+			if first:
+				bounds.position = pos
+				first = false
+			bounds = bounds.expand(pos)
+	data.bounds = bounds
+	return data
+
+func open_show(path: String, title: String) -> bool:
+	loading = true
+	hud.close()
+	hud.progress(12,"Reading flight data")
+	await get_tree().process_frame
+	var data := {}
+	if reader.start(read_show.bind(path,hud.progress)) == OK:
+		while reader.is_alive():
+			await get_tree().process_frame
+		data = reader.wait_to_finish()
+		await get_tree().process_frame
+	if data.is_empty():
+		feedback.text = "Could not read show data. Check the file and Drones collection."
+		if not frames.is_empty():
+			await hud.finish()
+			loading = false
+		return false
+	hud.progress(52,"Building plaza and sky")
+	await get_tree().process_frame
+	await load_show(data)
+	feedback.text = "%s   /   %d drones   /   %.2f fps" % [title, lamps.size(), fps] if title else ""
+	hud.progress(96,"Preparing first frame")
+	_process_show(0.0)
+	await get_tree().process_frame
+	hud.progress(100,"Ready")
+	await hud.finish()
+	loading = false
+	return true
 
 func open_picker() -> void:
-	if blender_pid == -1:
+	if not loading and blender_pid == -1:
+		hud.close()
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		picker.popup_centered_ratio(0.8)
 
@@ -105,11 +180,8 @@ func finish_import() -> void:
 	feedback.text = "Import failed. Check the .blend file and its Drones collection."
 	if not FileAccess.file_exists(output_path):
 		return
-	var data = JSON.parse_string(FileAccess.get_file_as_string(output_path))
+	await open_show(output_path,selected_file)
 	DirAccess.remove_absolute(output_path)
-	if data is Dictionary and not data.frames.is_empty() and not data.ids.is_empty():
-		load_show(data)
-		feedback.text = "%s   /   %d drones   /   %.2f fps" % [selected_file, lamps.size(), fps]
 
 func load_show(data: Dictionary) -> void:
 	for lamp in lamps:
@@ -128,31 +200,31 @@ func load_show(data: Dictionary) -> void:
 	plaza = preload("res://plaza.gd").new()
 	plaza.area = area
 	add_child(plaza)
+	await plaza.build()
+	hud.refresh()
 	frames = data.frames
 	fps = data.fps
 	elapsed = 0
 	playing = true
-	var bounds := AABB()
-	var first := true
-	for row in frames:
-		for point in row:
-			var pos := Vector3(point[0],point[2]+height_offset,-point[1])
-			if first:
-				bounds.position = pos
-				first = false
-			bounds = bounds.expand(pos)
+	var bounds: AABB = data.bounds
+	bounds.position.y += height_offset
 	focus = bounds.get_center()
 	flying = false
 	camera.position = Vector3(0,1.65,clampf(bounds.end.z+maxf(bounds.size.x*0.82,bounds.size.y*1.3),maxf(24,nearest+5),farthest))
 	face_show()
-	for _id in data.ids:
-		var ball := SphereMesh.new()
-		ball.radius = 0.18
-		ball.height = 0.36
+	var ball := SphereMesh.new()
+	ball.radius = 0.18
+	ball.height = 0.36
+	ball.radial_segments = 12
+	ball.rings = 6
+	var quad := QuadMesh.new()
+	quad.size = Vector2(1.65,1.65)
+	for i in data.ids.size():
+		if i%48 == 0:
+			hud.progress(65+30.0*i/data.ids.size(),"Drone lights   %d / %d" % [i,data.ids.size()])
+			await get_tree().process_frame
 		lamps.append(object_mesh(ball, Color.WHITE, Vector3.ZERO))
 		var halo := MeshInstance3D.new()
-		var quad := QuadMesh.new()
-		quad.size = Vector2(1.65,1.65)
 		halo.mesh = quad
 		var glow := ShaderMaterial.new()
 		glow.shader = preload("res://halo.gdshader")
@@ -164,8 +236,10 @@ func load_show(data: Dictionary) -> void:
 func _process(delta: float) -> void:
 	if blender_pid != -1 and not OS.is_process_running(blender_pid):
 		finish_import()
-	if frames.is_empty():
-		return
+	if loading or frames.is_empty(): return
+	_process_show(delta)
+
+func _process_show(delta: float) -> void:
 	if playing:
 		elapsed = fmod(elapsed + delta, frames.size()/fps)
 	var frame := elapsed*fps
@@ -197,8 +271,8 @@ func _process(delta: float) -> void:
 	else:
 		if movement.length_squared()>0: walk_phase += delta*speed*3.4
 		camera.position.y = move_toward(camera.position.y,1.65+0.018*sin(walk_phase),delta*18)
-	var mode := "FLY   Space up / Shift down" if flying else "WALK   Shift jog"
-	status.text = "%s    WASD move    Double Space switch    Click to look    Esc release\nF face show    P pause/resume    R replay     %.1f s  %s" % [mode,elapsed,"" if playing else "PAUSED"]
+	var mode := "FLY" if flying else "WALK"
+	status.text = "%s    %.1f s  %s" % [mode,elapsed,"" if playing else "PAUSED"]
 
 	if area != Vector3.ZERO:
 		status.text += "    Area Flight  %.1f x %.1f x %.1f m" % [area.x,area.y,area.z]
@@ -209,7 +283,9 @@ func face_show() -> void:
 	yaw = camera.rotation.y
 
 func _unhandled_input(event: InputEvent) -> void:
+	if loading: return
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+		hud.close()
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		yaw -= event.relative.x*0.0023
@@ -217,10 +293,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		camera.rotation = Vector3(pitch,yaw,0)
 
 func _unhandled_key_input(event: InputEvent) -> void:
+	if loading: return
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == KEY_I:
 			open_picker()
 		if event.keycode == KEY_ESCAPE:
+			hud.close()
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		if event.keycode == KEY_F:
 			face_show()

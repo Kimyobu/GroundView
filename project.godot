@@ -11,6 +11,8 @@ config_version=5
 [application]
 
 config/name="Drone Show | Ground View"
+boot_splash/show_image=false
+boot_splash/bg_color=Color(0.027, 0.055, 0.114, 1)
 run/main_scene="res://field.tscn"
 config/features=PackedStringArray("4.8")
 

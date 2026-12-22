@@ -35,12 +35,28 @@ func pole(pos: Vector3, height: float, radius: float, color: String) -> void:
 	mesh.radial_segments = 10
 	place(mesh,pos + Vector3.UP*height/2,surface(color))
 
-func _ready() -> void:
+var env := Environment.new()
+var sky_mat := ShaderMaterial.new()
+var moon := DirectionalLight3D.new()
+
+func set_world(minutes: float, stars: float, clouds: float, light: float) -> void:
+	var elevation := -cos(TAU*minutes/1440.0)
+	var day := smoothstep(-0.19,0.34,elevation)
+	var dusk := 1.0-smoothstep(0.0,0.29,absf(elevation))
+	sky_mat.set_shader_parameter("daylight",day)
+	sky_mat.set_shader_parameter("twilight",dusk)
+	sky_mat.set_shader_parameter("stars_amount",stars)
+	sky_mat.set_shader_parameter("clouds",clouds)
+	env.ambient_light_energy = lerpf(0.24,0.96,day)*light
+	env.ambient_light_color = Color("94a9dc").lerp(Color("fff6eb"),day)
+	moon.light_energy = lerpf(0.18,1.15,day)*light
+	moon.light_color = Color("abc2ff").lerp(Color("fff6e6"),day).lerp(Color("ff995d"),dusk)
+	moon.rotation_degrees = Vector3(-12-52*absf(elevation),minutes/4-37,0)
+
+func build() -> void:
 	rng.seed = 824
-	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY
 	var sky := Sky.new()
-	var sky_mat := ShaderMaterial.new()
 	sky_mat.shader = preload("res://evening.gdshader")
 	sky.sky_material = sky_mat
 	env.sky = sky
@@ -50,7 +66,6 @@ func _ready() -> void:
 	var world := WorldEnvironment.new()
 	world.environment = env
 	add_child(world)
-	var moon := DirectionalLight3D.new()
 	moon.rotation_degrees = Vector3(-29,-37,0)
 	moon.light_color = Color("#b4c9ec")
 	moon.light_energy = 0.5
@@ -87,6 +102,7 @@ func _ready() -> void:
 			for offset in [-0.78,0.78]:
 				box(Vector3(0.53,0.44,0.09),Vector3(bx,0.22,z+2+offset),"404752")
 	for side in [-1,1]:
+		await get_tree().process_frame
 		for i in range(16):
 			var x: float = side*rng.randf_range(half_width+4,half_width+20)
 			var z := rng.randf_range(-28,62)

@@ -35,8 +35,17 @@ func run():
 	var t = game.elapsed
 	var first = game.lamps[0].position
 	var last = game.lamps.back().position
+	var viewer = game.camera.global_transform
 	key(KEY_G)
-	assert(mover.active)
+	assert(mover.active and root.get_camera_3d()==game.edit_camera)
+	var initial = game.edit_camera.global_transform
+	key(KEY_TAB)
+	drag(100,50)
+	click(MOUSE_BUTTON_WHEEL_UP)
+	assert(game.edit_camera.global_transform!=initial and mover.offset==Vector3.ZERO)
+	assert(game.camera.global_transform==viewer)
+	key(KEY_TAB)
+	key(KEY_F)
 	key(KEY_Z)
 	key(KEY_1)
 	key(KEY_2)
@@ -51,7 +60,11 @@ func run():
 	if DisplayServer.get_name()!="headless":
 		await RenderingServer.frame_post_draw
 		root.get_texture().get_image().save_png(OS.get_environment("TEMP")+"/move_test.png")
+	key(KEY_TAB)
+	drag(30,20)
+	assert(mover.offset==Vector3(0,12.5,0))
 	key(KEY_ENTER)
+	assert(root.get_camera_3d()==game.camera and game.camera.global_transform==viewer)
 	assert(not mover.active and not game.playing)
 	key(KEY_G)
 	key(KEY_Y)

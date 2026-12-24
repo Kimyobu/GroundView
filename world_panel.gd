@@ -59,7 +59,7 @@ func _ready() -> void:
 	menu.add_child(button("   World   ",toggle.bind(world)))
 	menu.add_child(button("?",toggle.bind(help)))
 	var guide := Label.new()
-	guide.text = "CONTROLS\n\nClick   Look around\nEsc     Release mouse / close\nWASD   Move\nShift   Jog / descend\nSpace ×2   Toggle flight\nSpace   Ascend in flight\nF   Face the show\nG   Move show / type meters\nX Y Z   Axis / Shift + axis   Plane\nShift   Precision / Ctrl   Snap\nEnter   Apply / Esc   Cancel\nAlt G   Reset show position\nCtrl Z / Ctrl Shift Z   Undo / redo\nP   Pause / resume\nR   Replay\nI   Import .blend"
+	guide.text = "CONTROLS\n\nClick   Look around\nEsc     Release mouse / close\nWASD   Move\nShift   Jog / descend\nSpace ×2   Toggle flight\nSpace   Ascend in flight\nF   Face the show\nG   Edit with separate camera\nTab   Free look / move show\nWASD + Q/E   Fly in edit mode\nX Y Z   Axis / Shift + axis   Plane\nShift   Precision / Ctrl   Snap\nEnter   Apply / Esc   Cancel\nAlt G   Reset show position\nCtrl Z / Ctrl Shift Z   Undo / redo\nP   Pause / resume\nR   Replay\nI   Import .blend"
 	card(help).add_child(guide)
 	var box := card(world)
 	for i in titles.size():

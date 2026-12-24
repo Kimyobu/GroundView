@@ -16,7 +16,7 @@ Build using the Windows Desktop preset and matching export templates. The releas
 
 ## Move the show
 
-Press **G** and drag to move the whole show in the camera plane. Playback and camera movement pause until confirmation or cancellation. The pivot is the center of the bounding box over all frames.
+Press **G** to pause playback and switch to an independent editing camera. Drag to move the show. Toggle **Tab** for free look or hold the middle mouse button to look around. Use WASD to fly, Q/E to descend or ascend, the wheel to dolly and F to frame the show. Confirm or cancel to return to the original spectator position, direction and playback state. The pivot is the center of the bounding box over all frames.
 
 | Shortcut | Action |
 |---|---|

@@ -2,6 +2,7 @@ extends Node3D
 
 @export var show_height := 9.0
 var camera := Camera3D.new()
+var edit_camera := Camera3D.new()
 var status := Label.new()
 var lamps: Array[MeshInstance3D] = []
 var frames: Array
@@ -57,6 +58,10 @@ func _ready() -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 	add_child(camera)
+	camera.make_current()
+	add_child(edit_camera)
+	edit_camera.fov = 52
+	edit_camera.far = 20000
 	camera.position = Vector3(0,1.65,24)
 	camera.fov = 52
 	add_child(status)
@@ -211,7 +216,7 @@ func load_show(data: Dictionary) -> void:
 	var bounds: AABB = data.bounds
 	bounds.position.y += height_offset
 	focus = bounds.get_center()
-	mover.configure(camera,bounds,area)
+	mover.configure(camera,edit_camera,bounds,area)
 	flying = false
 	camera.position = Vector3(0,1.65,clampf(bounds.end.z+maxf(bounds.size.x*0.82,bounds.size.y*1.3),maxf(24,nearest+5),farthest))
 	face_show()
@@ -260,7 +265,10 @@ func _process_show(delta: float) -> void:
 		var led := color.lerp(target,s).linear_to_srgb()
 		lamps[i].material_override.albedo_color = led
 		halos[i].set_shader_parameter("tint",led)
-	if mover.active: return
+	if mover.active:
+		mover.navigate(delta)
+		status.text = "EDIT CAM    WASD move    Q/E down/up    MMB look    Wheel zoom    F frame"
+		return
 	var dx := int(Input.is_key_pressed(KEY_D))-int(Input.is_key_pressed(KEY_A))
 	var dz := int(Input.is_key_pressed(KEY_S))-int(Input.is_key_pressed(KEY_W))
 	var movement := Vector3(dx,0,dz).normalized().rotated(Vector3.UP,yaw)

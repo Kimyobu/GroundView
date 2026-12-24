@@ -3,7 +3,11 @@ extends Control
 # Blender world coordinates X, Y, Z map to Godot X, -Z, Y.
 const AXES := [Vector3.RIGHT, Vector3.FORWARD, Vector3.UP]
 const COLORS := [Color("ff667a"), Color("77e19c"), Color("69baff")]
+var player: Camera3D
 var camera: Camera3D
+var anchor := Vector3.ZERO
+var looking := false
+var free_look := false
 var center := Vector3.ZERO
 var offset := Vector3.ZERO
 var bounds := AABB()
@@ -25,8 +29,9 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	hide()
 
-func configure(view: Camera3D, show_bounds: AABB, flight: Vector3) -> void:
-	camera = view
+func configure(view: Camera3D, editor: Camera3D, show_bounds: AABB, flight: Vector3) -> void:
+	player = view
+	camera = editor
 	bounds = show_bounds
 	center = bounds.get_center()
 	area = flight
@@ -58,9 +63,38 @@ func history(reverse: bool) -> void:
 	target.push_back(offset)
 	offset = source.pop_back()
 
+func frame_show() -> void:
+	var target := center+offset
+	var radius := maxf(4.0,bounds.size.length()*0.5)
+	var aspect := maxf(0.2,size.x/maxf(1,size.y))
+	var distance := radius*1.12/sin(atan(tan(deg_to_rad(camera.fov/2))*minf(aspect,1)))
+	camera.global_position = target+Vector3(0,0.32,1).normalized()*distance
+	camera.look_at(target)
+	rebase()
+
+func rebase() -> void:
+	# Moving the viewpoint must never reproject an existing show translation.
+	anchor = offset
+	motion = Vector2.ZERO
+	queue_redraw()
+
+func navigate(delta: float) -> void:
+	var right := float(Input.is_key_pressed(KEY_D))-float(Input.is_key_pressed(KEY_A))
+	var forward := float(Input.is_key_pressed(KEY_W))-float(Input.is_key_pressed(KEY_S))
+	var up := float(Input.is_key_pressed(KEY_E))-float(Input.is_key_pressed(KEY_Q))
+	var direction := camera.global_basis.x*right-camera.global_basis.z*forward+Vector3.UP*up
+	if not direction.is_zero_approx():
+		var speed := clampf(bounds.size.length()*0.35,8,95)
+		camera.global_position += direction.normalized()*speed*delta
+		rebase()
+
 func begin() -> void:
 	active = true
 	origin = offset
+	looking = false
+	free_look = false
+	camera.make_current()
+	frame_show()
 	axis = -1
 	planar = false
 	motion = Vector2.ZERO
@@ -76,6 +110,7 @@ func finish(commit: bool) -> void:
 	if commit: remember(origin)
 	else: offset = origin
 	active = false
+	player.make_current()
 	hide()
 	Input.mouse_mode = old_mouse
 	if old_mouse == Input.MOUSE_MODE_VISIBLE: Input.warp_mouse(cursor)
@@ -86,7 +121,7 @@ func _notification(what: int) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 func displacement() -> Vector3:
-	var base := center + origin
+	var base := center + anchor
 	var basis := camera.global_basis
 	var depth := maxf(0.5, (camera.global_position-base).dot(basis.z))
 	var mid := size * 0.5
@@ -122,13 +157,36 @@ func displacement() -> Vector3:
 
 func handle(event: InputEvent) -> void:
 	if event is InputEventMouseMotion:
+		if looking or free_look:
+			camera.rotation.y -= event.relative.x*0.003
+			camera.rotation.x = clampf(camera.rotation.x-event.relative.y*0.003,-1.56,1.56)
+			rebase()
+			return
+		if not number.is_empty(): return
 		motion += event.relative*(0.1 if event.shift_pressed else 1.0)
 		snap = event.ctrl_pressed
-	elif event is InputEventMouseButton and event.pressed:
+	elif event is InputEventMouseButton:
+		if event.button_index==MOUSE_BUTTON_MIDDLE:
+			looking = event.pressed
+			return
+		if not event.pressed: return
+		if event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
+			var step := maxf(0.25,camera.global_position.distance_to(center+offset)*0.1)
+			camera.global_position += camera.global_basis.z*step*(-1 if event.button_index==MOUSE_BUTTON_WHEEL_UP else 1)
+			rebase()
+			return
 		if event.button_index in [MOUSE_BUTTON_LEFT,MOUSE_BUTTON_RIGHT]:
 			finish(event.button_index==MOUSE_BUTTON_LEFT)
 			return
 	elif event is InputEventKey:
+		if event.keycode in [KEY_W,KEY_A,KEY_S,KEY_D,KEY_Q,KEY_E]: return
+		if event.keycode in [KEY_TAB,KEY_F]:
+			if event.pressed and not event.echo:
+				if event.keycode==KEY_F: frame_show()
+				else: free_look = not free_look
+				queue_redraw()
+			return
+		if not event.pressed and event.keycode!=KEY_CTRL: return
 		snap = event.ctrl_pressed
 		if event.pressed and not event.echo:
 			var key: Key = event.keycode
@@ -141,6 +199,7 @@ func handle(event: InputEvent) -> void:
 				planar = axis>=0 and event.shift_pressed
 			elif key==KEY_BACKSPACE:
 				number = number.left(-1)
+				if number.is_empty(): offset = anchor
 			elif key in [KEY_MINUS,KEY_KP_SUBTRACT]:
 				number = number.trim_prefix("-") if number.begins_with("-") else "-"+number
 			elif key in [KEY_PERIOD,KEY_KP_PERIOD,KEY_COMMA] and not "." in number:
@@ -148,7 +207,10 @@ func handle(event: InputEvent) -> void:
 			elif number.length()<9:
 				if key>=KEY_0 and key<=KEY_9: number += str(key-KEY_0)
 				elif key>=KEY_KP_0 and key<=KEY_KP_9: number += str(key-KEY_KP_0)
-	offset = origin + displacement()
+	if number.is_empty() and motion.is_zero_approx():
+		queue_redraw()
+		return
+	offset = (anchor if number.is_empty() else origin) + displacement()
 	queue_redraw()
 
 func _draw() -> void:
@@ -176,7 +238,7 @@ func _draw() -> void:
 	draw_rect(Rect2(pos,Vector2(3,94)),tint)
 	var lock: String = "View" if axis<0 else ("Plane "+["YZ","XZ","XY"][axis] if planar else "Axis "+"XYZ"[axis])
 	var delta := offset-origin
-	var title := "G   Move show    /    "+lock+("    "+number+" m" if number!="" else "")+("    SNAP" if snap else "")
+	var title := ("Tab   Return to move    /    " if free_look else "G   Move show    /    Tab   Free look    /    ")+lock+("    "+number+" m" if number!="" else "")+("    SNAP" if snap else "")
 	draw_string(font,pos+Vector2(15,24),title,HORIZONTAL_ALIGNMENT_LEFT,-1,17,tint)
 	var values := "Delta    X  %.2f     Y  %.2f     Z  %.2f  m" % [delta.x,0.0 if absf(delta.z)<0.005 else -delta.z,delta.y]
 	draw_string(font,pos+Vector2(15,50),values,HORIZONTAL_ALIGNMENT_LEFT,-1,16)

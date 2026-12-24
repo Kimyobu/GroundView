@@ -39,6 +39,7 @@ func object_mesh(shape: Mesh, tint: Color, pos: Vector3) -> MeshInstance3D:
 	obj.position = pos
 	return obj
 
+var mover := preload("res://show_move.gd").new()
 var hud := preload("res://world_panel.gd").new()
 var loading := true
 var reader := Thread.new()
@@ -49,6 +50,7 @@ func _exit_tree() -> void:
 
 func _ready() -> void:
 	add_child(hud)
+	hud.add_child(mover)
 	hud.progress(2,"Starting viewer")
 	hud.changed.connect(func(m,s,c,l):
 		if plaza: plaza.set_world(m,s,c,l))
@@ -209,6 +211,7 @@ func load_show(data: Dictionary) -> void:
 	var bounds: AABB = data.bounds
 	bounds.position.y += height_offset
 	focus = bounds.get_center()
+	mover.configure(camera,bounds,area)
 	flying = false
 	camera.position = Vector3(0,1.65,clampf(bounds.end.z+maxf(bounds.size.x*0.82,bounds.size.y*1.3),maxf(24,nearest+5),farthest))
 	face_show()
@@ -240,7 +243,7 @@ func _process(delta: float) -> void:
 	_process_show(delta)
 
 func _process_show(delta: float) -> void:
-	if playing:
+	if playing and not mover.active:
 		elapsed = fmod(elapsed + delta, frames.size()/fps)
 	var frame := elapsed*fps
 	var a := mini(int(frame),frames.size()-1)
@@ -251,12 +254,13 @@ func _process_show(delta: float) -> void:
 		var s := frame-a
 		var p := Vector3(start[0],start[2],-start[1])
 		var q := Vector3(end[0],end[2],-end[1])
-		lamps[i].position = p.lerp(q,s) + Vector3.UP*height_offset
+		lamps[i].position = p.lerp(q,s) + Vector3.UP*height_offset + mover.offset
 		var color := Color(float(start[3]),float(start[4]),float(start[5]))
 		var target := Color(float(end[3]),float(end[4]),float(end[5]))
 		var led := color.lerp(target,s).linear_to_srgb()
 		lamps[i].material_override.albedo_color = led
 		halos[i].set_shader_parameter("tint",led)
+	if mover.active: return
 	var dx := int(Input.is_key_pressed(KEY_D))-int(Input.is_key_pressed(KEY_A))
 	var dz := int(Input.is_key_pressed(KEY_S))-int(Input.is_key_pressed(KEY_W))
 	var movement := Vector3(dx,0,dz).normalized().rotated(Vector3.UP,yaw)
@@ -277,10 +281,23 @@ func _process_show(delta: float) -> void:
 	if area != Vector3.ZERO:
 		status.text += "    Area Flight  %.1f x %.1f x %.1f m" % [area.x,area.y,area.z]
 
+	if mover.outside(): status.text += "    Outside preview bounds"
+
 func face_show() -> void:
-	camera.look_at(focus)
+	var target := focus + mover.offset
+	var direction := camera.position.direction_to(target)
+	if direction.is_zero_approx(): return
+	if absf(direction.y)>0.99999:
+		camera.rotation.x = signf(direction.y)*1.55
+	else:
+		camera.look_at(target)
 	pitch = camera.rotation.x
 	yaw = camera.rotation.y
+
+func _input(event: InputEvent) -> void:
+	if mover.active:
+		get_viewport().set_input_as_handled()
+		mover.handle(event)
 
 func _unhandled_input(event: InputEvent) -> void:
 	if loading: return
@@ -295,6 +312,16 @@ func _unhandled_input(event: InputEvent) -> void:
 func _unhandled_key_input(event: InputEvent) -> void:
 	if loading: return
 	if event is InputEventKey and event.pressed and not event.echo:
+		if not frames.is_empty() and blender_pid==-1 and not picker.visible:
+			if event.keycode==KEY_G:
+				hud.close()
+				last_space = -1000
+				if event.alt_pressed: mover.reset()
+				else: mover.begin()
+				return
+			if event.ctrl_pressed and event.keycode==KEY_Z:
+				mover.history(event.shift_pressed)
+				return
 		if event.keycode == KEY_I:
 			open_picker()
 		if event.keycode == KEY_ESCAPE:

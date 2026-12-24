@@ -14,6 +14,24 @@ The viewer reads show.json or demo.json. Each frame stores one [x,y,z,r,g,b] sam
 
 Build using the Windows Desktop preset and matching export templates. The release preset packages demo.json and the Blender exporter. Keep private scenes outside the project. Local show.json stays out of Git and release builds.
 
+## Move the show
+
+Press **G** and drag to move the whole show in the camera plane. Playback and camera movement pause until confirmation or cancellation. The pivot is the center of the bounding box over all frames.
+
+| Shortcut | Action |
+|---|---|
+| X, Y, Z | Constrain to a Blender axis. Press the same key again to release. |
+| Shift + X, Y, Z | Exclude that axis and move in the other two. |
+| Hold Shift / Ctrl | Fine movement / snap to meters. Combine for 0.1 m increments. |
+| G then Z then 12.5 then Enter | Raise the whole show by 12.5 meters. Negative distances work too. |
+| Left click / Enter | Confirm |
+| Right click / Esc | Cancel |
+| Ctrl + Z / Ctrl + Shift + Z | Undo / redo a move |
+| Alt + G | Restore the original position |
+| F | Look at the moved center |
+
+The offset is local to the current preview. Replay keeps it. Importing another show resets it. The plaza, flight boundary and source files stay fixed. A warning indicates that the translated bounds cross the floor or the supplied rectangular flight area at some point in the show.
+
 ## Quick start
 
 Clone this repository, open project.godot in Godot 4.8 and press F5. Click to look around and press Esc to release the mouse. Use a trusted .blend with mesh objects in a Drones collection. Import runs Blender in the background with automatic script execution disabled. Only open files you trust.
